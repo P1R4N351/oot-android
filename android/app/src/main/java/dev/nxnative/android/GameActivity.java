@@ -101,6 +101,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         @Override public void onDisplayAdded(int id) { syncDisplay(); }
         @Override public void onDisplayRemoved(int id) { syncDisplay(); }
     };
+    private BifrostBridge bifrost;
+    private OotCompanionController companion;
     private PadMotion padMotion;   // a gamepad's own gyroscope and accelerometer as its player's six-axis sensor (PadMotion), the phone's own sensors stay the host's
     private volatile Rumble rumble;   // the game's vibration on the controller's or the phone's vibrator
     private boolean input, started;
@@ -765,6 +767,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         }
         if (prof != null && prof.vegetationDetail && !Prefs.fullVegetation(this, id)) env.add("DM_VK_VEGETATION=0");
         if (prof != null) env.addAll(prof.optionsEnv(packDir, optEnv -> Prefs.gameOption(this, id, optEnv)));
+        if ("0400486024DEC000".equals(id) && !Prefs.bifrost(this, id)) env.add("DM_BIFROST=0");
         Lsfg.env(this, env, titleId());   // frame generation: the user's Lossless.dll and the game's settings (its own, else Settings')
         GameUpscaler.env(this, id, env);   // the Upscaler (Game settings, the in-game panel): the game's own upscaler and the present's scaling
         if (Prefs.drsGame(id)) { int[] drs = Prefs.DRS[Prefs.drs(this, id)]; env.add("DM_DRS=" + drs[0] + "," + drs[1]); }   // dynamic resolution range (Prefs.DRS)
@@ -1657,6 +1660,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private Runnable lsfgFollow;   // stops Lsfg.follow (frame generation's choices following the screen while the game runs)
 
     @Override protected void onDestroy() {
+        if (bifrost != null) { bifrost.close(); bifrost = null; }
+        if (companion != null) { companion.close(); companion = null; }
         if (modShadersDialog != null) { modShadersDialog.dismiss(); modShadersDialog = null; }
         stopFollowingMotionRotation();
         if (lsfgFollow != null) { lsfgFollow.run(); lsfgFollow = null; }
@@ -1866,6 +1871,10 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             Native.lifecycle(3);
             followMotionRotation();
             if (!paused) { Native.motionStart(); padMotion.resume(); }
+            if (bifrost == null) bifrost = BifrostBridge.create(this, titleId());
+            if (resumedNow && bifrost != null) bifrost.start();
+            if (companion == null) companion = OotCompanionController.create(this, rootView, ui, titleId());
+            if (companion != null) { companion.onStart(); if (resumedNow && !paused) companion.onResume(); }
             GameKeepAlive.ensure(this, getIntent().getStringExtra("name"));   // likewise the keep-alive (onResume)
         } else syncMotionRotation(getDisplay());
         audio = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
@@ -1987,6 +1996,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         paused = true;
         Native.lifecycle(4);
         Native.motionStop();
+        if (companion != null) companion.onPause();
         if (padMotion != null) padMotion.pause();
         if (rumble != null) rumble.stopAll();
         pausedView.setVisibility(View.VISIBLE);
@@ -2001,8 +2011,10 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         paused = false;
         pausedView.setVisibility(View.GONE);
         Native.lifecycle(5);
-        if (resumedNow) { Native.motionStart(); if (padMotion != null) padMotion.resume(); }
+        if (resumedNow) { Native.motionStart(); if (padMotion != null) padMotion.resume(); if (companion != null) companion.onResume(); }
     }
+    void companionDrawer(boolean on) { if (companion != null) companion.setDrawerOpen(on); else Prefs.companionDrawer(this, titleId(), on); }
+    boolean companionDrawerOpen() { return companion != null ? companion.isDrawerOpen() : Prefs.companionDrawer(this, titleId()); }
 
     /**
      * The orientation request, by the display's size (GameOrientation): sensorLandscape from the manifest on a phone; none on a large screen (a tablet, a foldable's inner
@@ -2144,7 +2156,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (secondScreenMode == SecondScreenPolicy.AUTO) updateSecondScreen();
         Native.lifecycle(3);
         followMotionRotation();
-        if (!paused) { Native.motionStart(); if (padMotion != null) padMotion.resume(); }   // paused: the sensors stay off (they would wake the host at their rate for a frozen game); unpause starts them
+        if (!paused) { Native.motionStart(); if (padMotion != null) padMotion.resume(); if (companion != null) companion.onResume(); }   // paused: the sensors stay off (they would wake the host at their rate for a frozen game); unpause starts them
+        if (bifrost != null) bifrost.start();
     }
     private boolean resumedNow;
     @Override public void onTrimMemory(int level) {
@@ -2155,6 +2168,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     @Override protected void onPause() {
         resumedNow = false;
+        if (bifrost != null) bifrost.stop();
+        if (companion != null) companion.onPause();
         if (screenWatch != null) { screenWatch.stop(); screenWatch = null; }
         stopFollowingMotionRotation();
         if (started) { Native.motionStop(); if (padMotion != null) padMotion.pause(); Native.lifecycle(0); }
@@ -2162,6 +2177,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
     @Override protected void onStop() {
         onScreen = false;
+        if (companion != null) companion.onStop();
         ui.removeCallbacks(modeTick);
         if (started) { stopped = true; if (!isChangingConfigurations()) hostInBackground = true; Native.lifecycle(1); }
         if (!isChangingConfigurations()) SecondScreenActivity.close();   // the game in the background (Home, the screen off): the other screen shows its home again

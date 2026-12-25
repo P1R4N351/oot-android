@@ -6,6 +6,7 @@
 #include "../pad_slots.h"
 #include "../pad_join.h"
 #include "input_android.h"
+#include <stdatomic.h>
 #include "pad_motion.h"
 #include "../motion_dsu.h"
 #include <android/looper.h>
@@ -27,6 +28,7 @@ static nxin_pad g_pad[DM_PLAYERS];
 static float g_dz = -1;
 static nxin_touch g_touch; static int g_touch_init;
 static uint64_t g_shake_btn;
+static uint64_t g_companion_btn;
 static pad_motion_cal g_pm_cal[DM_PLAYERS];   // each controller's rest offset of the gyro (pad_motion.h), under g_mu
 static int g_pm_log[DM_PLAYERS];
 static int g_held;   // the text input box is up: pad and touch events are dropped (android_text_input)
@@ -66,7 +68,7 @@ static void publish_pad(int p) {   // under g_mu
 static void publish_touch_pad(void) {   // under g_mu
     uint64_t b; int32_t lx, ly, rx, ry;
     nxin_touch_pad(&g_touch, &b, &lx, &ly, &rx, &ry);
-    dm_input_set(b | g_shake_btn, lx, ly, rx, ry);
+    dm_input_set(b | g_shake_btn | g_companion_btn, lx, ly, rx, ry);
 }
 static void publish_fingers(void) {   // under g_mu
     _Static_assert(sizeof(nxin_finger) == sizeof(dm_touch), "finger layout");
@@ -717,4 +719,12 @@ int nxhost_fps_cap_status(char *buf, int n) {
     // the fourth: the rate the frame limit holds (hle_fpslock.c nxhost_fps_limit_get; a frame-step game holds 60, 30 or 20 only, so 45 and 40 run at 30), 0 = none
     if (buf && n > 0) snprintf(buf, (size_t)n, "%d %d %d %d %d", cap, rates, loaded ? nvn_game_fps() : 0, loaded ? nxhost_fps_limit_get() : 0, loaded && dm_fps_hold60_ok());   // the fifth: Hold 60 fps works through the game's frame-rate controller
     return cap;
+}
+
+
+void nxhost_companion_buttons_set(uint64_t buttons) {
+    pthread_mutex_lock(&g_mu);
+    uint64_t want = (g_held || g_joining) ? 0ULL : (buttons & 0xFFFFULL);
+    if (want != g_companion_btn) { g_companion_btn = want; touch_once(); publish_touch_pad(); }
+    pthread_mutex_unlock(&g_mu);
 }

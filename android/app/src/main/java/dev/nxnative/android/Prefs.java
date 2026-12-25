@@ -341,7 +341,7 @@ final class Prefs {
     static Integer recCap(Context c, String titleId) { return Recommend.cap(rec(c, titleId, Recommend.FPS_CAP), limited(titleId)); }
     /** Game settings › Reset to defaults: every choice of the game's own back to the main screen's default (resetGame; Button mapping, the Advanced switches and Extra
      *  environment's lines stay). A new row's key belongs here: test_android_settings_slim.py holds this list to the keys the app stores per game */
-    static final String[] GAME_SETTINGS = {"window", "console_mode", "render_pct", "gfx_quality", "fps_cap", "gpu_driver", "gpu_ts", "gpu_report", "pause_return", "ndsr_choice2", "ndsr_sharp", "drs2", "ram_saver", "ram_saver_strong", "decouple", "hold60", "vk_adpf_span_any", "full_vegetation", "gsr2_clarity", "dlss_sharp", "dlss_mode", "scene_res", "res_preset", "aspect", "cheats", "screen_scale",
+    static final String[] GAME_SETTINGS = {"window", "console_mode", "render_pct", "gfx_quality", "fps_cap", "gpu_driver", "gpu_ts", "gpu_report", "pause_return", "ndsr_choice2", "ndsr_sharp", "drs2", "ram_saver", "ram_saver_strong", "decouple", "hold60", "vk_adpf_span_any", "full_vegetation", "gsr2_clarity", "dlss_sharp", "dlss_mode", "scene_res", "res_preset", "aspect", "cheats", "screen_scale", "bifrost", "companion_drawer",
             "stretch", "picture_size", "motion_pct", "layer_label", "overlay", "lsfg", "lsfg_mult", "lsfg_target", "lsfg_flow", "lsfg_quality", "lsfg_engine", "custom_card",
             "app_volume", "lang", "rumble", "xbox_buttons", "panel_pad", "rotation_auto", "pin_threads", "vk_fp16", "vk_classic_rp", "vk_instance", "vk_pso_async", "vk_skip_layers"};
     /** Stored facts and settings Home does not show, beside GAME_SETTINGS: what a run noted, and what is set in Settings for the running game */
@@ -753,6 +753,10 @@ final class Prefs {
     static void keepGpuUp(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("vk_adpf_span_any", titleId), on).commit(); }
     /** Game settings › Fast FP16 shader math (TU_DEBUG=fp16, FD_MESA_DEBUG=fp16: Mesa reads them, the host reads no DM_ switch): native 16-bit half-precision ALU instructions on Turnip. Off by default */
     static boolean fp16(Context c, String titleId) { return of(c).getBoolean(gameKey("vk_fp16", titleId), false); }
+    static boolean bifrost(Context c, String titleId) { return of(c).getBoolean(gameKey("bifrost", titleId), true); }
+    static void bifrost(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("bifrost", titleId), on).commit(); }
+    static boolean companionDrawer(Context c, String titleId) { return of(c).getBoolean(gameKey("companion_drawer", titleId), false); }
+    static void companionDrawer(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("companion_drawer", titleId), on).commit(); }
     static void fp16(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("vk_fp16", titleId), on).commit(); }
 
     /**

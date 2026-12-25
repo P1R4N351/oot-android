@@ -865,6 +865,17 @@ final class SidePanel extends FrameLayout {
 
         picture();
 
+        if ("0400486024DEC000".equals(game()) && act instanceof GameActivity) {
+            GameActivity ga = (GameActivity) act;
+            head(Tx.s(R.string.game_companion_hud));
+            android.widget.CheckBox drawer = new android.widget.CheckBox(act);
+            drawer.setText(Tx.s(R.string.game_companion_hud_drawer));
+            drawer.setChecked(ga.companionDrawerOpen());
+            drawer.setOnCheckedChangeListener((b, on) -> ga.companionDrawer(on));
+            box.addView(drawer);
+            note(Tx.s(R.string.game_companion_hud_auto));
+        }
+
         head(Tx.s(R.string.settings_overlay));
         Overlay.rows(act, box, null, game());   // the running game's own overlay from now on
     }

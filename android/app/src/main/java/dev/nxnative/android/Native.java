@@ -229,4 +229,12 @@ final class Native {
     static native String prepareStatus();
     /** Ends the boot hold: the game goes on and the rest of the pipelines are made beside it (vka_pso.c nxhost_pso_prepare_skip; nothing from a host without it) */
     static native void prepareSkip();
+    static native boolean companionState(long[] out);
+    static native void companionSetPage(int page);
+    static native String companionDetail(int[] ints, float[] floats);
+    static native boolean companionPlaySong(int songIdx, boolean classic);
+    static native boolean companionTapNote(int noteIdx, boolean classic);
+    static native void companionAbortSeq();
+    static native int companionPin(int op, int slot, String label);
+    static native int bifrostMode();
 }

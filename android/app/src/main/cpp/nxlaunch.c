@@ -796,3 +796,80 @@ JNIEXPORT jboolean JNICALL Java_dev_nxnative_android_Native_selectProfile(JNIEnv
     (*env)->ReleaseStringUTFChars(env, title, id);
     return ok ? JNI_TRUE : JNI_FALSE;
 }
+
+#pragma weak nxhost_companion_state
+int nxhost_companion_state(int64_t out[8]);
+#pragma weak nxhost_companion_set_page
+void nxhost_companion_set_page(int page);
+#pragma weak nxhost_companion_detail
+int nxhost_companion_detail(int32_t *ints, int n_ints, float *flts, int n_flts, char *txt, size_t txt_cap);
+#pragma weak nxhost_companion_play_song
+int nxhost_companion_play_song(int song_idx, int classic);
+#pragma weak nxhost_companion_tap_note
+int nxhost_companion_tap_note(int note_idx, int classic);
+#pragma weak nxhost_companion_abort_seq
+void nxhost_companion_abort_seq(void);
+#pragma weak nxhost_companion_pin
+int nxhost_companion_pin(int op, int slot, const char *label);
+
+JNIEXPORT jboolean JNICALL Java_dev_nxnative_android_Native_companionState(JNIEnv *env, jclass cls, jlongArray out) {
+    (void)cls;
+    if (!out || !nxhost_companion_state || (*env)->GetArrayLength(env, out) < 8) return JNI_FALSE;
+    int64_t words[8] = {0};
+    int ok = nxhost_companion_state(words);
+    jlong tmp[8];
+    for (int i = 0; i < 8; i++) tmp[i] = (jlong)words[i];
+    (*env)->SetLongArrayRegion(env, out, 0, 8, tmp);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_companionSetPage(JNIEnv *env, jclass cls, jint page) {
+    (void)env; (void)cls;
+    if (nxhost_companion_set_page) nxhost_companion_set_page((int)page);
+}
+
+JNIEXPORT jstring JNICALL Java_dev_nxnative_android_Native_companionDetail(JNIEnv *env, jclass cls, jintArray ints, jfloatArray flts) {
+    (void)cls;
+    if (!ints || !flts || !nxhost_companion_detail) return NULL;
+    jsize ni = (*env)->GetArrayLength(env, ints), nf = (*env)->GetArrayLength(env, flts);
+    if (ni < 52 || nf < 412) return NULL;
+    jint ibuf[52] = {0};
+    jfloat fbuf[412] = {0};
+    char txt[1024] = {0};
+    if (!nxhost_companion_detail((int32_t *)ibuf, 52, (float *)fbuf, 412, txt, sizeof txt)) return NULL;
+    (*env)->SetIntArrayRegion(env, ints, 0, 52, ibuf);
+    (*env)->SetFloatArrayRegion(env, flts, 0, 412, fbuf);
+    return (*env)->NewStringUTF(env, txt);
+}
+
+JNIEXPORT jboolean JNICALL Java_dev_nxnative_android_Native_companionPlaySong(JNIEnv *env, jclass cls, jint songIdx, jboolean classic) {
+    (void)env; (void)cls;
+    return (nxhost_companion_play_song && nxhost_companion_play_song((int)songIdx, classic ? 1 : 0)) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_dev_nxnative_android_Native_companionTapNote(JNIEnv *env, jclass cls, jint noteIdx, jboolean classic) {
+    (void)env; (void)cls;
+    return (nxhost_companion_tap_note && nxhost_companion_tap_note((int)noteIdx, classic ? 1 : 0)) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_companionAbortSeq(JNIEnv *env, jclass cls) {
+    (void)env; (void)cls;
+    if (nxhost_companion_abort_seq) nxhost_companion_abort_seq();
+}
+
+JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_companionPin(JNIEnv *env, jclass cls, jint op, jint slot, jstring label) {
+    (void)cls;
+    if (!nxhost_companion_pin) return -1;
+    char *s = label ? jstr(env, label) : NULL;
+    int r = nxhost_companion_pin((int)op, (int)slot, s);
+    free(s);
+    return (jint)r;
+}
+
+JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_bifrostMode(JNIEnv *env, jclass cls) {
+    (void)env; (void)cls;
+    const char *e = getenv("DM_BIFROST");
+    if (e && strcmp(e, "0") == 0) return 0;
+    if (e && strcmp(e, "2") == 0) return 2;
+    return 1;
+}

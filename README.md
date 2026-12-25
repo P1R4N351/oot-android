@@ -1,250 +1,118 @@
-<p align="center"><img src="android/images/logo.svg" alt="Banana Native logo" width="128"></p>
+# OoT Native for Android (Switch 2 Edition)
 
-# Banana Native
+[![Support with Bitcoin](https://img.shields.io/badge/Support_with-Bitcoin-F7931A?style=for-the-badge&logo=bitcoin&logoColor=white)](#support)
 
-Banana Native runs Switch and Switch 2 games from your own dumps on Android phones. Like Wine, it emulates no hardware: the
-game's own ARM64 code runs on the phone's CPU, Banana Native supplies the system services it calls and translates its
-graphics to Vulkan. It is an Android port of [nxnative](https://github.com/seedds/nxnative) by seedds.
+**OoT Native** (`io.github.p1r4n351.oot`, work in progress) brings the Nintendo Switch 2 edition of **The Legend of Zelda: Ocarina of Time** (`0400486024DEC000`, update `v131072`) natively to 64-bit Android handhelds with Qualcomm Adreno GPUs — targeting the dual-screen **AYN Thor** (`QCS8550` / Adreno 740, 16 GB RAM) with a second-screen companion on the bottom display.
 
-> [!NOTE]
-> Unofficial and experimental. Not affiliated with Nintendo, nxnative or Eden. The project contains no Nintendo code,
-> firmware or keys and decrypts nothing: it reads only a dump of a game you own, made from your own console. Most of the
-> code was written with an AI coding assistant (Claude) and tested by hand. [More](docs/players/about.md).
+It is **not a CPU emulator**: the game's AArch64 modules (`main`, `subsdk0`, `sdk`) are rewritten once to execute directly on the phone's ARMv9 cores, Horizon / Switch 2 (`Ounce`) services are answered natively by the host runtime, and NVN 2 + Ampere (`sm86`) shaders execute on Vulkan 1.3 with Mesa Turnip. The repository and APKs contain **no game files, keys, firmware, shaders, saves, or Nintendo artwork** — you supply your own legally obtained dump from your own Switch 2.
 
-## Games
+---
 
-The APK includes **24 Switch 2 games** and **96 Switch games**. Select a title for its test results and known issues.
-Supported games have reached gameplay. [Experimental games](docs/guides/experimental-games.md) may stop at startup or have graphics or performance problems.
-A version starting with `v` is a package revision. The app checks your dump against the listed builds.
+## Current Status
 
-### Switch 2
+- **M0 (Dump, Container & Shader Inventory) — Complete:** Verified NUP v1 layout, SDK 22.2.8 (`Ounce`) module digests (`PKG[0]` `v65536` + `PKG[1]` `v131072`), `ZBIC` segment encoding, `186,583`-file RomFS, and `42,845`-shader Ampere `sm86` (`0x98761234` v`0xc9`) corpus (`15,851` VS, `22,352` FS, `20` task, `500` mesh, `4,122` CS).
+- **M1 (Rewriter, NVN 2 & Adreno 740 Gap Audit) — Complete:** Verified `patch_nso.py` (`DM_HOST_TP=tpidr_el0`) across `subsdk0`, `sdk`, and `main` (`51,654` slot sites, `0` gates), catalogued all `259` NVN 2 entry points beyond Switch 1 NVN 1, and verified live Adreno 740 Vulkan extensions (`VK_EXT_shader_atomic_float` present; `VK_EXT_map_memory_placed` via bundled Mesa Turnip `27.0-devel`; `VK_EXT_mesh_shader` absent, requiring Vulkan compute-mesh lowering).
+- **M2a / M2b (Host, Pack & Shader Library) — Complete:** Integrated BananaNative (`af1ed596`, `v0.3.43`), built `v131072` `android-pack` (`main`/`sdk`/`subsdk0`), and compiled `42,843` SPIR-V shaders (`52,858` modules, `695.6 MB` `dmsh_vk.lib`).
+- **M2c (16 GB AYN Thor Boot & Live Gameplay Verification) — Complete:** Verified `22.4 min` cold-to-3D run (`26,109` frames, `0` crashes, `170 MiB` cached Turnip pipelines, `267,000` `audren` frames with `0` underruns, `25,246 / 65,530` VMAs = `38.5%`), fixed Android 13 `vkMapMemory2` + `nn::codec` AV1 `60 fps` lock + `driver.id=18` Turnip defaults (`a5fc6b359894`), and verified `206 ms` warm pipeline load, `60.0–60.2 fps` title, and stable `15 fps` Kokiri Forest playback with synchronized audio.
+- **M2d (Adreno 740 / Turnip Vulkan Replay & Low-RAM Hardening) — Complete:**
+  - `DM_VK_MESH_EMU_COND=1` (`vka_memu_cond.h`, `040f68e` / upstream branch `pr/mesh-emu-render-cond`): Evaluates `RenderControl` conditions across mesh compute look-ahead and steps past redundant `SetRenderTargets` matching the active pass when `DM_VK_PASS_KEEP` is enabled, cutting Kokiri Forest look-ahead stops from `21.0/frame` (`n=43`) to `0.9/frame` and lifting mesh compute batching from `2.24` to `5.63–6.85` draws/batch (`4.22` -> `13.81–56.20` draws/split pass).
+  - `DM_VK_RAM_SAVER=2` `vktl_saver_cap` fix + OoT low-RAM caps (`6359a2f` / upstream branch `pr/oot-low-ram-caps`, `low_ram_place_part_mb=64`, `low_ram_img_cache_max_mb=1280`): Cuts peak Vulkan allocations in Kokiri Forest from `4,775 MiB` (`placed 1,636 MiB`, `images 3,012 MiB`, `n=256`) to `1,987–2,606 MiB` while keeping the required `9,216 MiB` (`0x240000000`) guest `app_pool` (`7,424 MiB` fails `main` `SetHeapSize`).
+  - `DM_VK_GMEM_REPLAY=1` (`vka_spv_gmem_replay.{h,c}`, `97187ff` / upstream branch `pr/vk-spv-gmem-replay` / standalone MIT [`P1R4N351/spv-gmem-replay`](https://github.com/P1R4N351/spv-gmem-replay)): Pure C11 `VkShaderModule`-time straight-line vertex `GMEM_MAP` replay pass (`4` pool slots + `2` gaps in `Private`, `281/282` OoT `v131072` vertex shader interpreter parity, `0` NDK r28 `spirv-val --target-env vulkan1.3` errors, `70–71` call sites rewritten across `7` live Kokiri Forest shaders, `324/324` device-local pipeline keys prewarmed on `1` thread in `3.2 s`, zero `DMSH_VK_CHAIN` bump).
+- **M3 (Production Identity, Companion Waist, Bifrost & `v0.2.0-beta.1`) — Complete:** Added `companion_state.h` + `oot_companion.h/.c` waist (`20 Hz` reader, `3`-frame pause hold from `0x4BE4FB0`, Ocarina `page 4`), `BifrostBridge` stick-LED controller + localized `GameSettings` toggle, procedural emerald/brass vector icons & banner (`scripts/make_oot_launcher_art.py`, zero Nintendo art), `PadFocus.hasGamepad()` initial focus, and published the first release-signed (`-PnxLive=true`, `NX_PACK_ENGINE=fake`) pre-release **[`v0.2.0-beta.1`](https://github.com/P1R4N351/oot-android/releases/tag/v0.2.0-beta.1)** (`bba4b0a7207436af864d4c0bdf4bcb27816f3e3a`, `OoT-Native-0.2.0-beta.1.apk`, `io.github.p1r4n351.oot`, `9,000,088` B, SHA-256 `9758a38bbf9e41cea4af6e35e3db1749f7be40c27f0de21168d5d6dee7564dd8`) with per-app updater, signer stamp, and wiki URL overrides.
+- **M4 (Dual-Screen Companion, 3D Radar, Ocarina Sequencer & `v0.2.0-beta.2`) — APK Published (`2026-11-21`):** Integrated clean-room MIT [`P1R4N351/nx-second-screen`](https://github.com/P1R4N351/nx-second-screen) `v0.2.0` (`companion_trail.h`, `companion_seq.h`, `oot_companion_catalog.h`), extended `oot_companion_tap.h` / `oot_companion.c` / `input_android.c` / `nxlaunch.c` with `OOT-05`/`OOT-10..20` live state + fail-closed Ocarina song/note input sequencing (`DemoOcarina` & `oot_companion_write_safe` gated), built `OotCompanionModel.java`, `OotCompanionView.java`, Display 4 `OotCompanionPresentation.java`, and opt-in single-screen drawer (`OotCompanionController.java`, `SidePanel.java`), and published the release-signed pre-release **[`v0.2.0-beta.2`](https://github.com/P1R4N351/oot-android/releases/tag/v0.2.0-beta.2)** (`50ead06356f62b5570db8039213c607e5f5547e9`, `OoT-Native-0.2.0-beta.2.apk`, `io.github.p1r4n351.oot`, `versionCode=3`, `9,084,388` B, SHA-256 `31544f661af2a404e6e58e33bb02259f1c98edb99c33db547111d5bd5043ea28`, `-PnxLive=true`, `NX_PACK_ENGINE=fake`). Host C11 ASan/UBSan + pure-JVM `-Xlint:all -Werror` suites and `aapt2` / `apksigner` / `zipalign` / `llvm-readelf` / `dexdump` binary checks pass; AYN Thor Display 4 live gameplay smoke verification remains pending.
+- **Second-Screen Tie-In Ledger — Active:** `30+` `gmd::GameDataMgr` hashes, live `Player` XYZ + camera pointers, transition/dim guards, `OOT-29` pause-canvas detection, and save structures documented in [games/oot/SECOND_SCREEN_NOTES.md](games/oot/SECOND_SCREEN_NOTES.md).
 
-| Game | Versions | Status | Notes |
-| --- | --- | --- | --- |
-| [Donkey Kong Bananza](dm/games/040074A01BF12000/README.md) | v458752 | Supported | 30 fps |
-| [Fire Emblem Fortune's Weave](dm/games/04007EF01F8AE000/README.md) | 1.1.0 | Supported | Use Turnip on Adreno 740. Native 4:3 available. |
-| [Hyrule Warriors: Age of Imprisonment](dm/games/04003F40232DE000/README.md) | 1.0.3 | Supported | 35-56 fps in field and battle tests on Turnip. |
-| [Mario Kart World](dm/games/0400C3F00006E000/README.md) | 1.8.0, 1.9.0 | Supported | Use RAM Saver on 12 GB devices. A cooler is recommended. |
-| [Mewgenics](dm/games/04009B802881A000/README.md) | 1.1.21220 | Supported | Needs 8 GB of RAM. Use RAM Saver on devices with 12 GB or less. Up to 120 fps where the display allows it. Touch works as a mouse. |
-| [Pokémon Pokopia](dm/games/0400A3A01EE4C000/README.md) | 2.0.1, 3.0.0 | Supported | About 60 fps on the tested device. |
-| [Star Fox](dm/games/0400E88025B1A000/README.md) | 1.2.0 | Supported | Turnip recommended. |
-| [Xenoblade Chronicles X: Definitive Edition - Nintendo Switch 2 Edition](dm/games/0400453019AA8001/README.md) | 2.0.0 | Supported | Opening at 60 fps in handheld mode. Turnip recommended. |
-| [ELDEN RING Tarnished Edition](dm/games/0400F5802371E000/README.md) | 1.0.1 | Experimental |  |
-| [Fast Fusion](dm/games/040041E0212AE000/README.md) | v262144 | Experimental | Menus and races on both system and Turnip drivers. |
-| [Kirby Air Riders](dm/games/040077201BE50000/README.md) | 1.3.3 | Experimental |  |
-| [Kirby and the Forgotten Land - Nintendo Switch 2 Edition](dm/games/04004D300C5AE001/README.md) | 1.1.0 | Experimental | Includes Star-Crossed World. Select the Switch 2 Edition in game settings. |
-| [Mario Tennis Fever](dm/games/0400D4201C6EA000/README.md) | 1.1.1 | Experimental | 60 fps on Turnip. Some Qualcomm drivers stall. |
-| [Nintendo Switch 2 Welcome Tour](dm/games/040057C02159A000/README.md) | v262144 | Experimental |  |
-| [Orbitals](dm/games/040032B023CA4000/README.md) | 1.1.2.0 | Experimental | Play Local needs two controllers. |
-| [Persona 3 Reload (Nintendo Switch 2)](dm/games/040091C0232EE000/README.md) | v262144 | Experimental | Reached Iwatodai Station with prebuilt shaders. About 30 fps on Turnip and 5 fps on Qualcomm. Lighting issues on Turnip. |
-| [Splatoon Raiders](dm/games/0400380020056000/README.md) | v65536 | Experimental | Boots, but frame rates are too low for play. |
-| [Super Mario Bros. Wonder - Nintendo Switch 2 Edition](dm/games/040015100B514001/README.md) | 1.2.1 | Experimental | First course reached at 30 fps. |
-| [Super Mario Odyssey - Nintendo Switch 2 Edition](dm/games/0400000000010000/README.md) | 1.4.1 | Experimental |  |
-| [The Duskbloods Network Test](dm/games/0400D1D02399A000/README.md) | 0.900.0 | Experimental |  |
-| [The Legend of Zelda: Ocarina of Time](dm/games/0400486024DEC000/README.md) | 1.1.1 | Experimental | First launches can take several minutes while the pipeline cache fills. |
-| [The Legend of Zelda: Tears of the Kingdom - Nintendo Switch 2 Edition](dm/games/0400F2C0115B6001/README.md) | 1.4.3 | Experimental |  |
-| [Xenoblade Chronicles 3 - Nintendo Switch 2 Edition](dm/games/040074F013262001/README.md) | 3.0.0 | Experimental | Turnip recommended. |
-| [Xenoblade Chronicles 2 - Nintendo Switch 2 Edition](dm/games/0400E95004038001/README.md) | v1114112 | Bring-up | Turnip recommended. |
-| [Yoshi and the Mysterious Book](dm/games/0400245021D2C000/README.md) | 1.0.2 | Experimental |  |
+## What's Next
 
-<details>
-<summary><strong>Switch games (96)</strong> - expand the list</summary>
+1. **On-device smoke test of `v0.2.0-beta.2` on AYN Thor** ([#5](https://github.com/P1R4N351/oot-android/issues/5), [#7](https://github.com/P1R4N351/oot-android/issues/7), [#3](https://github.com/P1R4N351/oot-android/issues/3), [#4](https://github.com/P1R4N351/oot-android/issues/4)) — Verify non-debuggable `-PnxLive=true` APK launch, in-app updater (`P1R4N351/oot-android`) / wiki link / controller focus, live `oot_companion` + `BifrostBridge` stick LEDs, Display 4 `OotCompanionPresentation`, single-screen companion drawer (`SidePanel`), 3D radar pins, 5-bottle/gear live state, `0x4BE4FB0` vs `UI_IsOpen*` pause detection (`OOT-29`), and Ocarina playback (`nn::hid::IsOunceVibrationDeviceMounted`, `H4`).
+2. **Kokiri Forest GPU performance (`15 fps` -> `30+ fps`) & shader/VMA hardening** ([#2](https://github.com/P1R4N351/oot-android/issues/2), [#3](https://github.com/P1R4N351/oot-android/issues/3)) — Profile Adreno 740 / Turnip `driver.id=18` frame time (`DM_VK_GPUPROF=1`, `vka_memu` compute-mesh lowering, `ir3` register spills, `scene_res` / `skip_layers` / `DM_OOT_*` levers, and `Lichii` post-tonemap bypass evaluation), validate the `5` omitted point-mesh shaders against `vulkan-sdk-1.4.363.0` (`spirv-val v2026.4`), and soak multi-area / dungeon transitions against `/proc/<pid>/maps` VMA growth (`H2`).
+3. **Bundle real on-device Prepare (`-PnxPackEngine=real`)** ([#6](https://github.com/P1R4N351/oot-android/issues/6)) — Build and bundle the `android/ondevice/build.sh` native packer stage (`libpython3.14.so`, `libnxpack.so`, `libzbicdec.so`, `libcra.so`, NativeAOT `libdmsh_xlate.so`, `libSPIRV-Tools-shared.so`) so players can prepare `.nup` dumps directly on the handheld without a PC.
 
-| Game | Versions | Status |
-| --- | --- | --- |
-| [DRAGON BALL FighterZ](dm/games/0100A250097F0000/README.md) | 1.33 | Supported |
-| [13 Sentinels: Aegis Rim](dm/games/01003FC01670C000/README.md) | 1.10 | Experimental |
-| [Advance Wars 1+2: Re-Boot Camp](dm/games/0100300012F2A000/README.md) | 1.0.0 | Experimental |
-| [Animal Crossing: New Horizons](dm/games/01006F8002326000/README.md) | 3.0.3 | Experimental |
-| [ASTRAL CHAIN](dm/games/01007300020FA000/README.md) | 1.0.1 | Experimental |
-| [Batman: Arkham Knight](dm/games/0100ACD0163D0000/README.md) | 1.0.5 | Experimental |
-| [Battle Brothers](dm/games/0100C5000F294000/README.md) | 1.14.0 | Experimental |
-| [Captain Toad: Treasure Tracker](dm/games/01009BF0072D4000/README.md) | 1.4.2 | Experimental |
-| [CAPTAIN TSUBASA 2: WORLD FIGHTERS](dm/games/01009720213B0000/README.md) | 1.0.6 | Experimental |
-| [Castlevania: Belmont's Curse](dm/games/0100BA4026E94000/README.md) | 1.1.0 | Experimental |
-| [Chained Echoes](dm/games/0100C510166F0000/README.md) | v1310720 | Experimental |
-| [Crash Team Racing Nitro-Fueled](dm/games/0100F9F00C696000/README.md) | 1.0.15 | Experimental |
-| [CRISIS CORE -FINAL FANTASY VII- REUNION](dm/games/01004BC0166CC000/README.md) | 1.0.0 | Experimental |
-| [DAVE THE DIVER](dm/games/010097F018538000/README.md) | 1.0.6.1267 | Experimental |
-| [Demon Slayer -Kimetsu no Yaiba- The Hinokami Chronicles 2](dm/games/0100AD80208A8000/README.md) | 1.80 | Experimental |
-| [Diablo III: Eternal Collection](dm/games/01001B300B9BE000/README.md) | 2.7.7.92380 | Experimental |
-| [Digimon Story Time Stranger](dm/games/010062E01FE0C000/README.md) | 1.2.2 | Experimental |
-| [Double Dragon Revive](dm/games/01006AE02236C000/README.md) | 1.0.0, v65536 | Experimental |
-| [DRAGON BALL Z: KAKAROT + A NEW POWER AWAKENS SET](dm/games/010051C0134F8000/README.md) | 1.70 | Experimental |
-| [DRAGON BALL: Sparking! ZERO](dm/games/010035F022078000/README.md) | 2.0.76, 1.0.0 | Experimental |
-| [DRAGON QUEST III HD-2D Remake](dm/games/01003E601E324000/README.md) | 1.1.2 | Experimental |
-| [DRAGON QUEST VII Reimagined](dm/games/0100A9D01C446000/README.md) | 1.2.0, 1.0.0, 1.1.0 | Experimental |
-| [EA SPORTS FC 27](dm/games/0100C49025D3E000/README.md) | v393216, v458752, v524288 | Experimental |
-| [FANTASIAN Neo Dimension](dm/games/01001BB01E8E2000/README.md) | 1.0.0, 1.0.2 | Experimental |
-| [FANTASY LIFE i: The Girl Who Steals Time](dm/games/0100755017EE0000/README.md) | 1.5.0, 2.2.0 | Experimental |
-| [FINAL FANTASY (Pixel Remaster)](dm/games/01000EA014150000/README.md) | 1.2.0 | Experimental |
-| [FINAL FANTASY RESONANCE](dm/games/0100606026F12000/README.md) | 1.0.1 | Experimental |
-| [FINAL FANTASY XII THE ZODIAC AGE](dm/games/0100EB100AB42000/README.md) | 1.1.0 | Experimental |
-| [Fire Emblem Engage](dm/games/0100A6301214E000/README.md) | 2.0.0 | Experimental |
-| [Fire Emblem: Three Houses](dm/games/010055D009F78000/README.md) | 1.2.0 | Experimental |
-| [Hogwarts Legacy](dm/games/0100F7E00C70E000/README.md) | 1.0.5 | Experimental |
-| [Hyrule Warriors: Age of Calamity](dm/games/01002B00111A2000/README.md) | 1.3.0 | Experimental |
-| [Kirby and the Forgotten Land](dm/games/01004D300C5AE000/README.md) | 1.1.0 | Experimental |
-| [Kirby Star Allies](dm/games/01007E3006DDA000/README.md) | v393216 | Experimental |
-| [Kirby's Return to Dream Land Deluxe](dm/games/01006B601380E000/README.md) | 1.0.0 | Experimental |
-| [LEGO 2K Drive](dm/games/0100739018020000/README.md) | 1.17 | Experimental |
-| [LEGO CITY UNDERCOVER](dm/games/010085500130A000/README.md) | 1.0.3 | Experimental |
-| [LEGO MARVEL Super Heroes](dm/games/01006F600FFC8000/README.md) | 1.0.1 | Experimental |
-| [Luigi's Mansion 3](dm/games/0100DCA0064A6000/README.md) | 1.4.0 | Experimental |
-| [Mario Golf: Super Rush](dm/games/0100C9C00E25C000/README.md) | 4.0.0 | Experimental |
-| [Mario Kart 8 Deluxe](dm/games/0100152000022000/README.md) | 4.0.0, 4.0.1 | Experimental |
-| [Metroid Dread](dm/games/010093801237C000/README.md) | 2.1.0 | Experimental |
-| [Metroid Prime 4: Beyond](dm/games/010019A01E2F2000/README.md) | 1.1.0 | Experimental |
-| [Minecraft Dungeons II](dm/games/0100A7C01B792000/README.md) | 1.1.3.0 | Experimental |
-| [Monster Sanctuary](dm/games/0100A0F00DA68000/README.md) | 2.1.0 | Experimental |
-| [My Time at Sandrock](dm/games/0100B63016916000/README.md) | 1.4.2.0 | Experimental |
-| [New Pokémon Snap](dm/games/0100F4300BF2C000/README.md) | v0 | Experimental |
-| [NieR:Automata The End of YoRHa Edition](dm/games/0100B8E016F76000/README.md) | 1.0.3 | Experimental |
-| [OCTOPATH TRAVELER](dm/games/010057D006492000/README.md) | 1.0.5 | Experimental |
-| [OCTOPATH TRAVELER 0](dm/games/01005270232F2000/README.md) | 1.0.5 | Experimental |
-| [One Piece Pirate Warriors 4](dm/games/01008FE00E2F6000/README.md) | 1.0.0, 1.8.7 | Experimental |
-| [Persona 5 Royal](dm/games/01005CA01580E000/README.md) | 1.0.2 | Experimental |
-| [Pokémon Brilliant Diamond](dm/games/0100000011D90000/README.md) | 1.3.0 | Experimental |
-| [Pokémon Legends: Arceus](dm/games/01001F5010DFA000/README.md) | 1.1.1 | Experimental |
-| [Pokémon Legends: Z-A](dm/games/0100F43008C44000/README.md) | 2.0.2 | Experimental |
-| [Pokémon Mystery Dungeon: Rescue Team DX](dm/games/01003D200BAA2000/README.md) | 1.0.0 | Experimental |
-| [Pokémon Scarlet](dm/games/0100A3D008C5C000/README.md) | 1.0.0, 4.0.0 | Experimental |
-| [Pokémon Shield](dm/games/01008DB008C2C000/README.md) | 1.3.2 | Experimental |
-| [Pokémon Shining Pearl](dm/games/010018E011D92000/README.md) | 1.3.0 | Experimental |
-| [Pokémon Sword](dm/games/0100ABF008968000/README.md) | 1.3.2 | Experimental |
-| [Pokémon Violet](dm/games/01008F6008C5E000/README.md) | 1.0.0, 4.0.0 | Experimental |
-| [Pokémon: Let's Go, Eevee!](dm/games/0100187003A36000/README.md) | 1.0.2 | Experimental |
-| [Pokémon: Let's Go, Pikachu!](dm/games/010003F003A34000/README.md) | 1.0.2 | Experimental |
-| [Prince of Persia: The Lost Crown](dm/games/0100210019428000/README.md) | 1.4.2 | Experimental |
-| [Princess Peach: Showtime!](dm/games/01007A3009184000/README.md) | 1.0.0 | Experimental |
-| [Resident Evil 4](dm/games/010099A00BC1E000/README.md) | v131072 | Experimental |
-| [Sea of Stars](dm/games/01008C0016544000/README.md) | 2.0.59001, 1.0.45861, 3.0.60151 | Experimental |
-| [SPY×ANYA Operation Memories](dm/games/010089B01AB44000/README.md) | 1.0.1 | Experimental |
-| [STAR OCEAN THE SECOND STORY R](dm/games/010065301A2E0000/README.md) | 1.1.0 | Experimental |
-| [STEINS;GATE RE:BOOT](dm/games/01008BC024FDE000/README.md) | 1.0.3, 1.0.4 | Experimental |
-| [STORY OF SEASONS: Grand Bazaar](dm/games/0100DAE01E4C8000/README.md) | 1.5.0 | Experimental |
-| [Stray](dm/games/010075101EF84000/README.md) | 1.0.0 | Experimental |
-| [Super Mario 3D All-Stars](dm/games/010049900F546000/README.md) | 1.1.4 | Experimental |
-| [Super Mario 3D World + Bowser's Fury](dm/games/010028600EBDA000/README.md) | 1.2.2 | Experimental |
-| [Super Mario Bros. Wonder](dm/games/010015100B514000/README.md) | 1.0.0, 1.0.1, 1.2.1 | Experimental |
-| [Super Mario Galaxy](dm/games/010099C022B96000/README.md) | 1.2.0, 1.3.1 | Experimental |
-| [Super Mario Galaxy 2](dm/games/0100FD8022DAA000/README.md) | 1.2.0, 1.4.0 | Experimental |
-| [Super Mario Odyssey](dm/games/0100000000010000/README.md) | 1.4.1 | Experimental |
-| [Super Mario RPG](dm/games/0100BC0018138000/README.md) | 1.0.1 | Experimental |
-| [Tetris Effect: Connected](dm/games/0100DE501433A000/README.md) | 2.0.2.2 | Experimental |
-| [The Hundred Line -Last Defense Academy-](dm/games/010093C0215B4000/README.md) | 1.2.1 | Experimental |
-| [The Legend of Zelda: Breath of the Wild](dm/games/01007EF00011E000/README.md) | 1.9.0, 1.6.0 | Experimental |
-| [The Legend of Zelda: Echoes of Wisdom](dm/games/01008CF01BAAC000/README.md) | 1.1.0 | Experimental |
-| [The Legend of Zelda: Link's Awakening](dm/games/01006BB00C6F0000/README.md) | 1.1.0 | Experimental |
-| [The Legend of Zelda: Skyward Sword HD](dm/games/01002DA013484000/README.md) | 1.0.1 | Experimental |
-| [The Legend of Zelda: Tears of the Kingdom](dm/games/0100F2C0115B6000/README.md) | 1.4.3 | Experimental |
-| [The Witcher 3: Wild Hunt - Complete Edition](dm/games/01003D100E9C6000/README.md) | v458752 | Experimental |
-| [Tomodachi Life: Living the Dream](dm/games/010051F0207B2000/README.md) | 1.0.4 | Experimental |
-| [Trails in the Sky 1st Chapter](dm/games/01002C9022770000/README.md) | 1.0.7, 1.0.8 | Experimental |
-| [Trails in the Sky 2nd Chapter](dm/games/01007A2027548000/README.md) | 1.0.3 | Experimental |
-| [Unicorn Overlord](dm/games/010069401ADB8000/README.md) | 1.05 | Experimental |
-| [Viewfinder](dm/games/0100F9D023176000/README.md) | 1.0.0 | Experimental |
-| [WarioWare: Get It Together!](dm/games/0100563010E0C000/README.md) | 1.0.0 | Experimental |
-| [Xenoblade Chronicles X: Definitive Edition](dm/games/0100453019AA8000/README.md) | 1.0.1, 1.0.2 | Experimental |
-| [Yoru, Tomosu](dm/games/0100C2901153C000/README.md) | v0 | Experimental |
-| [Yoshi's Crafted World](dm/games/01006000040C2000/README.md) | 1.0.1 | Experimental |
+Full technical inventory, reference audit, and gap analysis: **[games/oot/README.md](games/oot/README.md)**.
+Roadmap, completed milestones, and upcoming technical hurdles (`H1`–`H5`): **[MILESTONES.md](MILESTONES.md)**.
 
-</details>
+---
 
-Open a game’s **⋯** menu to apply recommended settings for your phone when available.
-Games use the phone’s language by default. You can override it for each game.
+## Upstream Contributions & Cherry-Pick Branches
 
-## What you need
+Three single-concern branches rebased directly onto `moceure/BananaNative:android` (`9c98a63b1e176564ee6c7de6b5d9ef0b8da5d9b0`) are published here for upstream submission and downstream forks:
 
-- An Android 13+ phone with a Snapdragon (Adreno) GPU and at least 12 GB of RAM, 16 GB for Mario Kart World
-  (`0400C3F00006E000`), 8 GB for Mewgenics (`04009B802881A000`) with RAM Saver on. Tested on a Snapdragon 8 Elite Gen 5 with 16 GB, with the phone's own Qualcomm (system) driver
-  and Turnip.
-- Your own dump from your console. Choose a [`.nx` archive](android/NX.md), a [`.nup` file](android/NUP.md) or a folder with `base/` and any `updates/<version>/` and `dlc/`, each with `exefs/` and `romfs/`.
-- Recommended: a Windows PC or a Mac, and a phone cooler.
+| Branch | Commit SHA | Change |
+| :--- | :--- | :--- |
+| `pr/mesh-emu-render-cond` | `46da96ea` | `vka_memu_cond.h` (`DM_VK_MESH_EMU_COND=1`): look ahead across `RenderControl` conditions in mesh compute emulation |
+| `pr/oot-low-ram-caps` | `770fc6f5` | `0400486024DEC000`: `low_ram_place_part_mb 64` + `low_ram_img_cache_max_mb 1280` (scoped free of `vktl_saver_cap` / PR #504 overlap) |
+| `pr/vk-spv-gmem-replay` | `efe1a297` | `vka_spv_gmem_replay.{h,c}` (`DM_VK_GMEM_REPLAY=1`): runtime MIT C11 vertex `GMEM_MAP` replay pass ([standalone repo](https://github.com/P1R4N351/spv-gmem-replay)) |
 
-## Setup
+Downstream BananaNative forks can pull any branch cleanly:
 
-Each game is prepared once into a **pack** (its code rewritten for Android, its shaders translated for Vulkan). A
-computer does this much faster than the phone.
+```sh
+git fetch https://github.com/P1R4N351/oot-android.git pr/mesh-emu-render-cond
+git cherry-pick FETCH_HEAD
+```
 
-First install the APK from [Releases](https://git.eden-emu.dev/Wick3dPhant0m/BananaNative/releases) and allow **All files access**.
+Verified Adreno 740 / Turnip low-RAM runtime overrides (`env-0400486024DEC000.txt`):
 
-**PC (Windows) or Mac** ([guide](docs/guides/pc-mac-packing.md)). Mac: tested. Windows: new and not yet tested on a
-real PC - please report how it goes.
+```ini
+DM_VK_LOW_RAM=1
+DM_VK_RAM_SAVER=2
+DM_VK_MESH_EMU_COND=1
+DM_VK_GMEM_REPLAY=1
+```
 
-1. Download this repository and double-click `scripts\bananative.bat` (Windows) or `scripts/bananative.command`
-   (Mac). The first time, it installs its tools (about 400 MB) into a folder you pick.
-2. Pick the game (its folder, `.nx` or `.nup` file) and click **Prepare**.
-3. Copy the game file or folder to the phone, and the pack next to it: `<title ID>-work/android-pack`.
-4. In the app, tap **Add game** and pick the game file or folder. It finds the pack. (Or use **Import pack…** with the pack
-   folder.)
+---
 
-**Phone only** ([guide](docs/guides/getting-started.md)): copy the game file or folder to the phone, tap **Add game**, then
-**Prepare**. It runs in the background and can be paused; keep the phone on the charger. The first Prepare takes
-about 20-45 minutes (mostly translating shaders). Prepare is incremental: later runs reuse existing shaders and
-only rewrite code when its key changes (a few minutes). A computer is recommended for Mario Kart World (`0400C3F00006E000`).
+## Help Wanted / Contributing
 
-## Problems
+Community contributors and testers are welcome! High-leverage areas open right now:
 
-- Settings › **Readiness check** says what your phone is missing and fixes most items.
-- A game's ⋯ button › **Share log** shares its log.
-- Open an [issue](https://git.eden-emu.dev/Wick3dPhant0m/BananaNative/issues/new/choose) with the form. More: [Troubleshooting](docs/guides/troubleshooting.md).
+1. **Adreno 740 / Mesa Turnip `ir3` Profiling:** Reducing cold-compile stalls and register spills on large Ampere-translated vertex shaders and compute-lowered mesh passes (`20` task + `500` mesh shaders).
+2. **Pause / Menu & Active-Cutscene Memory Signals (`v131072` `e0f3ccfa`):** Pinpointing the exact pause-menu-open and active-Navi-hint addresses in `main` to pair with the 5 verified scene-transition booleans in [games/oot/SECOND_SCREEN_NOTES.md](games/oot/SECOND_SCREEN_NOTES.md) (`OOT-24`, `OOT-25`).
+3. **Second-Screen Companion (`0400486024DEC000`):** Declarative `1240×1080` dual-screen pages (north-up / camera-up scene & dungeon maps, item/equipment grids, guarded C-button touch assignment, Spiritual Stones / Medallions / Gold Skulltula status, and learned Ocarina song reference).
+4. **Device Testing (12 GB vs 16 GB Snapdragon / Xclipse handhelds):** Tracking `/proc/<pid>/maps` VMA coalescing (`vm.max_map_count`) and thermal stability across extended dungeon transitions.
 
-> [!IMPORTANT]
-> Download Banana Native only from
-> [git.eden-emu.dev](https://git.eden-emu.dev/Wick3dPhant0m/BananaNative). Nobody
-> from the project will ask you for money, keys or game files.
+Please **never** include game binaries, keys, firmware, extracted assets, raw shader dumps, or save files in issues or pull requests.
 
-## Guides
+---
 
-[Getting started](docs/guides/getting-started.md) ·
-[PC or Mac](docs/guides/pc-mac-packing.md) ·
-[Storage access](docs/guides/storage-access.md) ·
-[Saves](docs/guides/saves.md) ·
-[Packs and app updates](docs/guides/packs-and-updates.md) ·
-[GPU drivers](docs/guides/gpu-drivers.md) ·
-[Troubleshooting](docs/guides/troubleshooting.md) ·
-[Experimental games](docs/guides/experimental-games.md)
+## Support
 
-## More
+If this work is useful to you, donations are gratefully accepted. They are voluntary, unlock nothing, and go to this port's maintainers (PiSCES), not to the upstream Banana Native project.
 
-[Features](docs/players/features.md) ·
-[Performance](docs/players/performance.md) ·
-[How it works](docs/players/how-it-works.md) ·
-[About the project](docs/players/about.md) ·
-[Videos and device reports](docs/players/videos.md) ·
-[History](docs/players/history.md)
+- Bitcoin: `bc1q4a3lqcg87rvw7vxulausdqhhuwkwwa6w6v4mxx`
+- VitaDB profile: [PiSCES](https://www.rinnegatamante.eu/vitadb/#/user/PiSCES)
+- Hugging Face: [P1R4N351](https://huggingface.co/P1R4N351)
+- Eden Forgejo (Switch ports, BananaNative): [P1R4N351](https://git.eden-emu.dev/P1R4N351)
 
-## Contributing
+Download builds only from this repository's [Releases](https://github.com/P1R4N351/oot-android/releases). Nobody will ever ask you for keys, game files or account details.
 
-Each game's note says what is known and what is open ([games table](dm/games/README.md#games)); working on the code:
-[docs/agents](docs/agents/README.md), [android/README.md](android/README.md). The experimental games need the
-most help: see the issues marked
-[help wanted](https://git.eden-emu.dev/Wick3dPhant0m/BananaNative/issues?state=open&labels=help+wanted).
+---
 
-## Contributors
+## Credits & Upstream Ecosystem
 
-Thank you to everyone whose pull requests are part of Banana Native:
+This project builds on and coordinates with open-source Switch 1 / Switch 2 native port and companion efforts:
 
-<!-- contributors:start -->
-[1982tito](https://git.eden-emu.dev/1982tito), [aidankinzett](https://git.eden-emu.dev/aidankinzett), [Amost-](https://github.com/Amost-), [blasteryui](https://git.eden-emu.dev/blasteryui), [casual-goon](https://git.eden-emu.dev/casual-goon), [Cer0-D](https://github.com/Cer0-D), [cr1stian](https://git.eden-emu.dev/cr1stian), [dopper](https://git.eden-emu.dev/dopper), [drew2388](https://git.eden-emu.dev/drew2388), [endSly](https://git.eden-emu.dev/endSly), [FrenklinFish](https://git.eden-emu.dev/FrenklinFish), [huahuahuahuahuahuahuahua](https://github.com/huahuahuahuahuahuahuahua), [iH8Ecchi](https://git.eden-emu.dev/iH8Ecchi), [inazuma2k8](https://git.eden-emu.dev/inazuma2k8), [ishtiaq156](https://github.com/ishtiaq156), [ligne12](https://github.com/ligne12), [loganrennick](https://git.eden-emu.dev/loganrennick), [lsmsmx](https://github.com/lsmsmx), [miol7s.h](https://git.eden-emu.dev/miol7s.h), [mleo2003](https://github.com/mleo2003), [MOHAMM3DX](https://git.eden-emu.dev/MOHAMM3DX), [nebadasSwifty](https://git.eden-emu.dev/nebadasSwifty), [nevercholt](https://git.eden-emu.dev/nevercholt), [Omnicrash](https://git.eden-emu.dev/Omnicrash), [P1R4N351](https://git.eden-emu.dev/P1R4N351), [parsifal295](https://github.com/parsifal295), [pyrodonkey](https://git.eden-emu.dev/pyrodonkey), [racerx](https://git.eden-emu.dev/racerx), [Raphix91](https://github.com/Raphix91), [sabogalc](https://git.eden-emu.dev/sabogalc), [ts-miller](https://git.eden-emu.dev/ts-miller), [v0lumehi](https://github.com/v0lumehi), [vscunha](https://git.eden-emu.dev/vscunha), [Wick3dPhant0m](https://git.eden-emu.dev/Wick3dPhant0m), [wraphs](https://git.eden-emu.dev/wraphs)
-<!-- contributors:end -->
+- **[BotW Native](https://github.com/P1R4N351/botw-android)** & **[TotK Native (fork)](https://github.com/P1R4N351/totk-android)** (based on **[AurelioB/totk-android](https://github.com/AurelioB/totk-android)**, MIT): Android controller menu, Mesa Turnip integration, `companion_state.h` waist, and [Bifrost](https://github.com/KuriGohan-Kamehameha/Bifrost) stick-LED bridge.
+- **[nxnative](https://github.com/seedds/nxnative)** by seedds (MIT), **[Banana Native](https://git.eden-emu.dev/moceure/BananaNative)** by moceure & contributors (MIT core; GPL-3.0-or-later mesh/compute & LSFG components), **[Anka Native](https://github.com/EddizEge/AnkaNative)** by EddizEge (MIT), and **[MacNativeGames](https://github.com/ly05010419/MacNativeGames)** by ly05010419 & contributors (MIT).
+- **[a55uka/nup](https://github.com/a55uka/nup)** (MIT), **Ryujinx** (MIT), and **[Mesa](https://mesa3d.org) Turnip** (MIT).
+- **Eden Duo** & **[eden-duo-companions](https://github.com/P1R4N351/eden-duo-companions)** (GPL-3.0-or-later) for the dual-screen companion runtime.
+- **[NaviScout](https://github.com/jfhutchi/NaviScout)** by jfhutchi (MIT), **[OOT-SW2SE](https://github.com/Traiver/OOT-SW2SE)** by Traiver (MIT), **[oot-editor](https://github.com/christianfurr/oot-editor)** by christianfurr (MIT), and **[NX2navi-Trainer](https://github.com/Miragui/NX2navi-Trainer)** by Miragui (MIT) for verified `v131072` `gmd::GameDataMgr` and actor layouts.
+
+---
+
+## License
+
+Repository-authored documentation, scripts, and clean interfaces are licensed under the **MIT License** ([LICENSE](LICENSE)). Any build or APK integrating GPL-3.0-or-later components (such as the **Eden Duo** companion host or GPL-3.0 compute-mesh / shader-translation components) is distributed as a whole under **GPL-3.0-or-later** with complete corresponding source published in this repository. Third-party components retain their respective licenses.
+
+---
+
+## Legal
+
+**You must own the game.** Use this project only with a copy of *The Legend of Zelda: Ocarina of Time* that you legally purchased and dumped from your own Nintendo Switch 2 console. This is an independent, non-commercial interoperability and preservation research project; it is not affiliated with, endorsed by, or sponsored by Nintendo. *The Legend of Zelda*, *Ocarina of Time*, and *Nintendo Switch* are trademarks of Nintendo.
 
 ## Licence and credits
 
-The Android app is **GPL-3.0-or-later** as a whole ([android/NOTICE.md](android/NOTICE.md)), because it includes frame
-generation ported from [Eden](https://git.eden-emu.dev/eden-emu/eden) / [lsfg-vk](https://github.com/PancakeTAS/lsfg-vk)
-and task and mesh shader lowering from [switch2mac](https://github.com/azmasm/switch2mac) /
-[Eglantine](https://github.com/djihads80/eglantine). Each release is built from its tagged commit. nxnative's own files
-keep their MIT licence ([LICENSE](LICENSE)); third-party code keeps its own ([dm/third_party](dm/third_party/README.md)),
-and the shader translator built from it is GPL-3.0-or-later ([dm/third_party/ryujinx](dm/third_party/ryujinx/README.md)).
-A few shader translator fixes are adapted from [nx2android](https://github.com/shirai91/nx2android) (MIT), credited in
-[android/NOTICE.md](android/NOTICE.md).
+See [docs/UPSTREAM-BANANANATIVE.md](docs/UPSTREAM-BANANANATIVE.md) and [LICENSE](LICENSE) for upstream Banana Native, nxnative, and third-party notices.
 
-Built on **[nxnative](https://github.com/seedds/nxnative)** by seedds (MIT) and everything it credits in its
-[acknowledgements](docs/nxnative.md#acknowledgements), among them [d2r-mobile](https://github.com/jhaizhou-ops/d2r-mobile)
-and [Ryujinx](https://github.com/Ryujinx/Ryujinx)'s shader translator. Mario Kart World (`0400C3F00006E000`) findings
-from [kartnative](https://github.com/pahorema/kartnative) (pahorema) and switch2mac (azmasm). Thanks to all of them and
-to everyone who reported issues or sent pull requests.
+## Contributors
 
-Only use games you own. Don't ask for games, keys or dumps.
+See [docs/UPSTREAM-BANANANATIVE.md](docs/UPSTREAM-BANANANATIVE.md) for upstream Banana Native and nxnative contributors.

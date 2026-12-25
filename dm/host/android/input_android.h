@@ -121,3 +121,4 @@ NXHOST_API void nxhost_fps_cap_set(int fps);
 NXHOST_API int nxhost_fps_cap_status(char *buf, int n);
 // Logs which decoders the phone has for H.264, HEVC, VP8, VP9, AV1 and AAC (AMediaCodec_createDecoderByType), for a bring-up log
 NXHOST_API void nxhost_codecs_log(void);
+void nxhost_companion_buttons_set(uint64_t buttons);
